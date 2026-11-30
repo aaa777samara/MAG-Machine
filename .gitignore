@@ -1,0 +1,319 @@
+# =====================================================================
+# .gitignore для проекта TP3D
+# =====================================================================
+#
+# Принципы (см. code_style_guide.md, раздел 16.3 и architecture.md, ADR-8):
+#   1. Генерируемые файлы не коммитятся (proto, build, coverage).
+#   2. Секреты не коммитятся никогда (пароли, токены, ключи).
+#   3. Артефакты IDE и OS не коммитятся.
+#   4. Header-only сторонние библиотеки — через FetchContent / vcpkg.
+#
+# ВАЖНО: файл src/api/proto/tp3d.proto КОММИТИТСЯ.
+#        Генерируемые *.pb.* и *.grpc.pb.* — НЕ коммитятся (см. ниже).
+#
+# =====================================================================
+
+
+# ---------------------------------------------------------------------
+# 1. Сборка (CMake, компилятор, компоновщик)
+# ---------------------------------------------------------------------
+
+build/
+build-*/
+cmake-build-*/
+out/
+bin/
+lib/
+_deps/
+
+# Артефакты CMake в дереве исходников (если кто-то собрал в корне).
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+CTestTestfile.cmake
+install_manifest.txt
+Makefile
+*.cmake
+!CMakeLists.txt
+!cmake/*.cmake
+
+# Артефакты компилятора и компоновщика.
+*.o
+*.obj
+*.lo
+*.a
+*.la
+*.so
+*.so.*
+*.dylib
+*.dll
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.idb
+*.gch
+*.pch
+
+# Исполняемые файлы и дампы.
+*.exe
+*.out
+*.app
+*.dSYM/
+*.core
+core
+vgcore.*
+
+# compile_commands.json генерируется CMake (CMAKE_EXPORT_COMPILE_COMMANDS).
+compile_commands.json
+.cache/
+
+
+# ---------------------------------------------------------------------
+# 2. Генерируемые файлы (protobuf / gRPC)
+# ---------------------------------------------------------------------
+#
+# tp3d.proto — источник правды, коммитится.
+# Всё, что генерирует protoc, — не коммитится (см. architecture.md, ADR-8).
+# ---------------------------------------------------------------------
+
+src/api/proto/tp3d.pb.h
+src/api/proto/tp3d.pb.cc
+src/api/proto/tp3d.grpc.pb.h
+src/api/proto/tp3d.grpc.pb.cc
+
+
+# ---------------------------------------------------------------------
+# 3. Секреты и конфиденциальные файлы
+# ---------------------------------------------------------------------
+#
+# Никогда не коммитить. Все секреты — через ENV или secret manager.
+# См. security_audit.md, раздел 3.9.
+# ---------------------------------------------------------------------
+
+# Конфигурация БД (пароль!).
+db.conf
+db_local.conf
+
+# Конфигурация сервера (токены REST/gRPC).
+server.conf
+
+# Переменные окружения (Docker, CI, локальные).
+.env
+.env.*
+!.env.example
+
+# Ключи и сертификаты.
+*.key
+*.pem
+*.pfx
+*.p12
+*.crt
+*.cer
+*.der
+
+# Файлы аутентификации.
+.htpasswd
+.netrc
+.docker/config.json
+
+
+# ---------------------------------------------------------------------
+# 4. Логи и рантайм-данные
+# ---------------------------------------------------------------------
+
+tp3d.log
+*.log
+logs/
+log/
+
+# Выходные файлы приложения (если запускается из корня).
+output/
+storage/
+tmp/
+temp/
+*.tmp
+
+# Дампы БД.
+*.dump
+*.sql.gz
+*.backup
+
+# PID-файлы.
+*.pid
+*.lock
+
+
+# ---------------------------------------------------------------------
+# 5. Покрытие и отчёты тестов (артефакты CI)
+# ---------------------------------------------------------------------
+
+*.gcov
+*.gcda
+*.gcno
+coverage.xml
+coverage/
+coverage.info
+lcov.info
+
+test_report.html
+junit.xml
+bench.json
+ctest-results.xml
+
+
+# ---------------------------------------------------------------------
+# 6. Сторонние header-only библиотеки (FetchContent / vcpkg)
+# ---------------------------------------------------------------------
+#
+# nlohmann/json подтягивается через FetchContent в CMakeLists.txt.
+# Если кто-то положил его вручную — не коммитим.
+# ---------------------------------------------------------------------
+
+third_party/nlohmann/json.hpp
+third_party/nlohmann/CHECKSUM.txt
+
+# Если используется FetchContent — каталог _deps создаётся в build/,
+# но на всякий случай исключим его и в third_party.
+third_party/_deps/
+
+
+# ---------------------------------------------------------------------
+# 7. IDE и редакторы
+# ---------------------------------------------------------------------
+
+# Visual Studio / VS Code.
+.vs/
+.vscode/
+*.vcxproj
+*.vcxproj.*
+*.sln
+*.suo
+*.user
+*.user.*
+*.aps
+*.ncb
+*.sdf
+
+# JetBrains (CLion, Rider, IDEA).
+.idea/
+*.iml
+cmake-build-*/.idea/
+
+# Qt Creator.
+*.pro.user
+*.pro.user.*
+CMakeLists.txt.user*
+.qmake.stash
+
+# Eclipse / KDevelop / CodeLite.
+.cproject
+.project
+.kdev4/
+*.kdev4
+*.tags
+*.cproject
+
+# CLion / clangd / ccls caches.
+.clangd/
+.ccls-cache/
+.cache/
+
+# Vim / Emacs.
+*.swp
+*.swo
+*.swn
+*~
+\#*\#
+.\#*
+
+# Sublime Text.
+*.sublime-project
+*.sublime-workspace
+
+
+# ---------------------------------------------------------------------
+# 8. Операционные системы
+# ---------------------------------------------------------------------
+
+# Windows.
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# macOS.
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+
+# Linux.
+*~
+.directory
+.Trash-*
+
+
+# ---------------------------------------------------------------------
+# 9. Docker
+# ---------------------------------------------------------------------
+
+# Локальный override для docker-compose (с секретами).
+docker-compose.override.yml
+deploy/.env
+deploy/secrets/
+
+
+# ---------------------------------------------------------------------
+# 10. Прочее
+# ---------------------------------------------------------------------
+
+# Бэкапы редакторов.
+*.bak
+*.orig
+*.rej
+*.old
+*~
+
+# Сжатые архивы (не должны попадать в репозиторий).
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+
+# PDF-сборки документации (генерируются отдельно).
+docs/_build/
+docs/_site/
+
+
+# =====================================================================
+# ЯВНО КОММИТИТСЯ (напоминание, что НЕ надо игнорировать):
+# =====================================================================
+#   CMakeLists.txt
+#   src/api/proto/tp3d.proto
+#   src/db/migrations/*.sql
+#   docs/*.md
+#   docs/*.yaml
+#   docs/*.sql
+#   docs/ui_ux_prototype.fig
+#   src/**/*.h
+#   src/**/*.cpp
+#   tests/**/*.cpp
+#   tests/fixtures/**
+#   scripts/ci/*.sh
+#   deploy/docker-compose.yml
+#   deploy/Dockerfile
+#   third_party/httplib/httplib.h   (фиксируем версию)
+#   README.md
+#   .clang-format
+#   .clang-tidy
+# =====================================================================

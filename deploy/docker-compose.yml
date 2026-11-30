@@ -1,0 +1,240 @@
+# =====================================================================
+# deploy/docker-compose.yml
+# Конфигурация контейнерного развёртывания TP3D.
+# Контролируемые аспекты качества: CI/CD, безопасность, воспроизводимость.
+# =====================================================================
+#
+# Назначение:
+#   - PostgreSQL 14 для хранения данных;
+#   - TP3D Server (REST + gRPC) на базе собранного образа.
+#
+# Использование:
+#   1. Создать deploy/.env с секретами (не коммитится):
+#        TP3D_DB_PASSWORD=<сложный_пароль>
+#        TP3D_REST_API_KEY=<Bearer-токен>
+#        TP3D_GRPC_TOKEN=<Bearer-токен>
+#   2. Запустить:
+#        cd deploy
+#        docker compose up -d
+#   3. Проверить:
+#        curl -fsS http://localhost:8080/api/v1/health
+#
+# Остановка:
+#   docker compose down            # с сохранением volumes
+#   docker compose down -v         # с удалением данных
+#
+# Совместимость:
+#   Docker Compose v3.9 (Linux, Windows WSL2, macOS).
+# =====================================================================
+
+version: "3.9"
+
+# =====================================================================
+# Сети
+# =====================================================================
+#
+# Изолированная сеть только для tp3d-app и tp3d-db.
+# Наружу публикуются только порты, явно указанные в services.*.ports.
+
+networks:
+  tp3d-net:
+    driver: bridge
+    name: tp3d-net
+
+# =====================================================================
+# Тома
+# =====================================================================
+#
+# - tp3d-db-data:  данные PostgreSQL.
+# - tp3d-storage:  файлы-носители и результаты (УП, ТД).
+# - tp3d-logs:     логи приложения и серверов.
+
+volumes:
+  tp3d-db-data:
+    name: tp3d-db-data
+  tp3d-storage:
+    name: tp3d-storage
+  tp3d-logs:
+    name: tp3d-logs
+
+# =====================================================================
+# Сервисы
+# =====================================================================
+
+services:
+
+  # -----------------------------------------------------------------
+  # PostgreSQL 14
+  # -----------------------------------------------------------------
+  tp3d-db:
+    image: postgres:14
+    container_name: tp3d-db
+    restart: unless-stopped
+
+    environment:
+      # Пароль — из deploy/.env (не коммитится).
+      POSTGRES_DB:       tp3d
+      POSTGRES_USER:     tp3d_app
+      POSTGRES_PASSWORD: ${TP3D_DB_PASSWORD:?TP3D_DB_PASSWORD is required}
+      # Локаль и кодировка.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=ru_RU.UTF-8"
+
+    volumes:
+      # Данные БД.
+      - tp3d-db-data:/var/lib/postgresql/data
+      # Миграции применяются автоматически при первом запуске
+      # (docker-entrypoint-initdb.d выполняется только на пустом томе).
+      # При повторных запусках миграции применяет приложение через
+      # DbManager::migrate() (autoMigrate=true).
+      - ../src/db/migrations:/docker-entrypoint-initdb.d:ro
+
+    # Порт публикуется только на loopback: доступ с хоста — для отладки;
+    # из сети — только через tp3d-app.
+    ports:
+      - "127.0.0.1:5432:5432"
+
+    networks:
+      - tp3d-net
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tp3d_app -d tp3d"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+    # Ограничения ресурсов (при необходимости скорректировать).
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+
+  # -----------------------------------------------------------------
+  # TP3D Server (REST + gRPC)
+  # -----------------------------------------------------------------
+  tp3d-app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+
+    image: tp3d-app:0.1.0
+    container_name: tp3d-app
+    restart: unless-stopped
+
+    depends_on:
+      tp3d-db:
+        condition: service_healthy
+
+    environment:
+      # ---- БД ----
+      TP3D_DB_HOST:         tp3d-db
+      TP3D_DB_PORT:         "5432"
+      TP3D_DB_NAME:         tp3d
+      TP3D_DB_USER:         tp3d_app
+      TP3D_DB_PASSWORD:     ${TP3D_DB_PASSWORD:?TP3D_DB_PASSWORD is required}
+      TP3D_DB_SSLMODE:      prefer
+      TP3D_DB_POOL_SIZE:    "4"
+      TP3D_DB_AUTO_MIGRATE: "1"
+
+      # ---- REST ----
+      TP3D_REST_HOST:        "0.0.0.0"
+      TP3D_REST_PORT:        "8080"
+      TP3D_REST_API_KEY:     ${TP3D_REST_API_KEY:?TP3D_REST_API_KEY is required}
+      TP3D_REST_THREADS:     "4"
+      TP3D_REST_MAX_PAYLOAD: "67108864"   # 64 МБ
+
+      # ---- gRPC ----
+      TP3D_GRPC_BIND:       "0.0.0.0:50051"
+      TP3D_GRPC_TOKEN:      ${TP3D_GRPC_TOKEN:?TP3D_GRPC_TOKEN is required}
+      TP3D_GRPC_MAX_RECV:   "67108864"    # 64 МБ
+      TP3D_GRPC_MAX_SEND:   "67108864"    # 64 МБ
+      TP3D_GRPC_REFLECTION: "1"
+
+      # ---- API-серверы включены ----
+      TP3D_ENABLE_API: "1"
+
+      # ---- Общие ----
+      TZ: "Europe/Moscow"
+
+    ports:
+      # REST доступен снаружи — это внешний контракт для CAD/PDM/ERP.
+      - "8080:8080"
+      # gRPC доступен снаружи — для внутренних сервисов и интеграций.
+      - "50051:50051"
+
+    volumes:
+      # Файлы-носители и результаты генерации.
+      - tp3d-storage:/var/lib/tp3d
+      # Логи приложения.
+      - tp3d-logs:/var/log/tp3d
+
+    networks:
+      - tp3d-net
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 4G
+        reservations:
+          cpus: "1.0"
+          memory: 1G
+
+    # Пользователь внутри контейнера (создаётся в Dockerfile).
+    # Не root — соответствует security_audit.md, раздел 3.8.
+    user: "tp3d:tp3d"
+
+    # Запрет на повышение привилегий.
+    security_opt:
+      - no-new-privileges:true
+
+    # Только чтение корневой ФС; запись — в явно смонтированные тома.
+    read_only: true
+    tmpfs:
+      - /tmp
+
+# =====================================================================
+# Примечания
+# =====================================================================
+#
+# 1. Секреты (TP3D_DB_PASSWORD, TP3D_REST_API_KEY, TP3D_GRPC_TOKEN)
+#    читаются из deploy/.env. Файл .env НЕ коммитится (в .gitignore).
+#
+# 2. Миграции БД:
+#    - при первом запуске с пустым томом tp3d-db-data сработает
+#      docker-entrypoint-initdb.d (001_init.sql).
+#    - при последующих запусках миграции применяет приложение через
+#      DbManager::migrate() (autoMigrate=1).
+#
+# 3. Health-checks:
+#    - tp3d-db: pg_isready.
+#    - tp3d-app: curl /api/v1/health.
+#    tp3d-app стартует только после того, как БД готова (depends_on).
+#
+# 4. Логи:
+#    - stdout/stderr → docker logs.
+#    - tp3d.log      → том tp3d-logs (/var/log/tp3d/tp3d.log).
+#
+# 5. Безопасность:
+#    - контейнер приложения работает от непривилегированного пользователя;
+#    - no-new-privileges;
+#    - read_only корневой ФС;
+#    - порт БД публикуется только на loopback.
+#
+# 6. В production:
+#    - включить TLS на уровне reverse-proxy (nginx/Envoy) для REST;
+#    - включить TLS на уровне sidecar для gRPC;
+#    - сменить пароли и токены (см. security_audit.md, раздел 6.2).
+#
+# =====================================================================

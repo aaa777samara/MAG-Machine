@@ -1,0 +1,410 @@
+// src/api/proto/tp3d.proto
+// Единый gRPC-контракт TP3D.
+// Контролируемые аспекты качества: интеграция, безопасность, документация.
+//
+// Коммитится в репозиторий. Генерируемые файлы не коммитятся:
+//   tp3d.pb.h, tp3d.pb.cc, tp3d.grpc.pb.h, tp3d.grpc.pb.cc.
+//
+// Генерация C++ (см. CMakeLists.txt, add_custom_command):
+//   protoc \
+//     --proto_path=src/api/proto \
+//     --cpp_out=src/api/proto \
+//     --grpc_out=src/api/proto \
+//     --plugin=protoc-gen-grpc=$(which grpc_cpp_plugin) \
+//     src/api/proto/tp3d.proto
+
+syntax = "proto3";
+
+package tp3d.api.v1;
+
+option cc_enable_arenas = true;
+option optimize_for = SPEED;
+
+// =====================================================================
+// Общие сообщения
+// =====================================================================
+
+// Пустой запрос (для HealthService.Check).
+message Empty {}
+
+// Ошибка бизнес-уровня.
+// Клиент различает транспортную ошибку (grpc::Status) и бизнес-ошибку
+// (поле ok = false, error заполнено).
+message Error {
+  int32  code    = 1;   // 400 / 401 / 404 / 409 / 422 и т. п.
+  string message = 2;   // Человекочитаемое описание.
+  string details = 3;   // Дополнительные сведения (опционально).
+}
+
+// Габариты модели (для передачи в UI / клиентов).
+message BoundingBox {
+  double x_min = 1;
+  double y_min = 2;
+  double z_min = 3;
+  double x_max = 4;
+  double y_max = 5;
+  double z_max = 6;
+}
+
+// Одно замечание валидации.
+message ValidationIssue {
+  string severity = 1;   // "error" / "warning" / "info"
+  string code     = 2;   // "FILE_TOO_LARGE", "GCODE_NO_END", ...
+  string message  = 3;   // Человекочитаемое описание.
+  string field    = 4;   // К чему относится: "path", "shape", "gcode".
+}
+
+// Отчёт о валидации.
+message ValidationReport {
+  bool                    valid  = 1;
+  repeated ValidationIssue issues = 2;
+}
+
+// =====================================================================
+// Детали, версии, носители
+// =====================================================================
+
+message Detail {
+  int64  id                = 1;
+  string designation       = 2;
+  string name              = 3;
+  string material_grade    = 4;
+  string workpiece_type    = 5;
+  string detail_class_code = 6;
+  string notes             = 7;
+  string created_at        = 8;   // ISO 8601 (UTC)
+  string updated_at        = 9;   // ISO 8601 (UTC)
+}
+
+message DetailVersion {
+  int64  id               = 1;
+  int64  detail_id        = 2;
+  int32  version_number   = 3;
+  int64  media_file_id    = 4;
+  string build_method     = 5;    // extrude / revolve / imported
+  bool   is_valid         = 6;
+  bool   healed           = 7;
+  double volume_mm3       = 8;    // 0 = не задано
+  double area_mm2         = 9;    // 0 = не задано
+  string warnings_json    = 10;
+  string created_at       = 11;   // ISO 8601 (UTC)
+}
+
+message MediaFile {
+  int64  id              = 1;
+  string file_name       = 2;
+  string file_path       = 3;
+  int64  file_size       = 4;
+  string sha256          = 5;
+  string media_type_code = 6;    // jpg / pdf / dxf / step / stl / iges
+  string uploaded_at     = 7;    // ISO 8601 (UTC)
+}
+
+// ---- Запросы и ответы ----
+
+message GetDetailRequest {
+  oneof key {
+    int64  id          = 1;
+    string designation = 2;
+  }
+}
+
+message GetDetailResponse {
+  bool   ok     = 1;
+  Error  error  = 2;
+  Detail detail = 3;
+}
+
+message ListDetailsRequest {
+  int32  limit  = 1;   // 1..1000, по умолчанию 100
+  int32  offset = 2;   // >= 0, по умолчанию 0
+  string query  = 3;   // поиск по name / designation (ILIKE)
+}
+
+message ListDetailsResponse {
+  bool            ok    = 1;
+  Error           error = 2;
+  repeated Detail items = 3;
+}
+
+message CreateDetailRequest {
+  string designation       = 1;
+  string name              = 2;
+  string material_grade    = 3;
+  string workpiece_type    = 4;
+  string detail_class_code = 5;   // по умолчанию "unknown"
+  string notes             = 6;
+  int64  created_by        = 7;   // users.id или 0
+}
+
+message CreateDetailResponse {
+  bool  ok    = 1;
+  Error error = 2;
+  int64 id    = 3;
+}
+
+message RegisterMediaRequest {
+  string file_name       = 1;
+  string file_path       = 2;
+  int64  file_size       = 3;
+  string sha256          = 4;   // 64 hex-символа
+  string media_type_code = 5;
+  int64  uploaded_by     = 6;   // users.id или 0
+}
+
+message RegisterMediaResponse {
+  bool  ok    = 1;
+  Error error = 2;
+  int64 id    = 3;   // при идемпотентности — существующий id
+}
+
+message CreateVersionRequest {
+  int64  detail_id     = 1;
+  int64  media_file_id = 2;
+  string build_method  = 3;   // extrude / revolve / imported
+  bool   is_valid      = 4;
+  bool   healed        = 5;
+  double volume_mm3    = 6;   // 0 = не задано
+  double area_mm2      = 7;   // 0 = не задано
+  string warnings_json = 8;
+  int64  created_by    = 9;
+}
+
+message CreateVersionResponse {
+  bool  ok    = 1;
+  Error error = 2;
+  int64 id    = 3;
+}
+
+message ListVersionsRequest {
+  int64 detail_id = 1;
+}
+
+message ListVersionsResponse {
+  bool                   ok    = 1;
+  Error                  error = 2;
+  repeated DetailVersion items = 3;
+}
+
+// =====================================================================
+// Технологические процессы и УП
+// =====================================================================
+
+message TechOperation {
+  int32  sequence_number  = 1;
+  string code             = 2;   // 005, 010, 015, ...
+  string name             = 3;
+  string equipment        = 4;
+  string tooling          = 5;
+  string transitions_json = 6;   // JSON-массив переходов
+  string dimensions_json  = 7;   // JSON-массив контролируемых размеров
+}
+
+message TechProcess {
+  int64                  id                    = 1;
+  int64                  detail_version_id     = 2;
+  int64                  production_program_id = 3;
+  string                 gost_version          = 4;   // "3.1404-86"
+  string                 route_card            = 5;   // МК
+  string                 operational_cards     = 6;   // ОК
+  string                 tech_process_card     = 7;   // КТП
+  string                 sketch_cards          = 8;   // КЭ
+  string                 control_card          = 9;   // КК
+  string                 created_at            = 10;
+  string                 updated_at            = 11;
+  repeated TechOperation operations            = 12;
+}
+
+message CreateTechProcessRequest {
+  int64                  detail_version_id     = 1;
+  int64                  production_program_id = 2;
+  string                 gost_version          = 3;   // по умолчанию "3.1404-86"
+  string                 route_card            = 4;
+  string                 operational_cards     = 5;
+  string                 tech_process_card     = 6;
+  string                 sketch_cards          = 7;
+  string                 control_card          = 8;
+  string                 operations_json       = 9;   // JSON-снимок операций
+  repeated TechOperation operations            = 10;  // структурированные операции
+  int64                  created_by            = 11;
+}
+
+message CreateTechProcessResponse {
+  bool  ok    = 1;
+  Error error = 2;
+  int64 id    = 3;
+}
+
+message GetTechProcessRequest {
+  int64 id = 1;
+}
+
+message GetTechProcessResponse {
+  bool        ok    = 1;
+  Error       error = 2;
+  TechProcess item  = 3;   // с операциями (repeated)
+}
+
+message ListTechProcessesRequest {
+  int64 detail_version_id = 1;
+}
+
+message ListTechProcessesResponse {
+  bool                 ok    = 1;
+  Error                error = 2;
+  repeated TechProcess items = 3;   // без операций
+}
+
+// ---- Управляющие программы ----
+
+message CncProgram {
+  int64  id                 = 1;
+  int64  detail_version_id  = 2;
+  string controller_code    = 3;   // fanuc / siemens / heidenhain / haas
+  string program_number     = 4;
+  string program_name       = 5;
+  string program_text       = 6;   // G-код (только в GetCnc)
+  double estimated_time_min = 7;   // 0 = не задано
+  string checksum_sha256    = 8;   // 64 hex-символа
+  string operations_json    = 9;   // JSON-снимок операций
+  string generated_at       = 10;  // ISO 8601 (UTC)
+}
+
+message CreateCncProgramRequest {
+  int64  detail_version_id  = 1;
+  string controller_code    = 2;   // по умолчанию "fanuc"
+  string program_number     = 3;
+  string program_name       = 4;
+  string program_text       = 5;   // обязательно, непустое
+  double estimated_time_min = 6;   // 0 = не задано
+  string checksum_sha256    = 7;   // 64 hex-символа
+  string operations_json    = 8;
+  int64  generated_by       = 9;
+}
+
+message CreateCncProgramResponse {
+  bool  ok    = 1;
+  Error error = 2;
+  int64 id    = 3;
+}
+
+message GetCncProgramRequest {
+  int64 id = 1;
+}
+
+message GetCncProgramResponse {
+  bool       ok    = 1;
+  Error      error = 2;
+  CncProgram item  = 3;   // с program_text
+}
+
+message ListCncProgramsRequest {
+  int64  detail_version_id = 1;
+  string controller_code   = 2;   // пусто = все
+}
+
+message ListCncProgramsResponse {
+  bool                ok    = 1;
+  Error               error = 2;
+  repeated CncProgram items = 3;   // без program_text
+}
+
+// =====================================================================
+// Валидация
+// =====================================================================
+
+message ValidateFileRequest {
+  string path = 1;   // путь к файлу-носителю
+}
+
+message ValidateGcodeRequest {
+  string program = 1;   // текст G-кода
+}
+
+message ValidateResponse {
+  bool             ok     = 1;   // false, если есть Severity::Error
+  Error            error  = 2;
+  ValidationReport report = 3;
+}
+
+// =====================================================================
+// Служебные
+// =====================================================================
+
+message HealthRequest {}
+
+message HealthResponse {
+  bool   ok               = 1;   // true, если сервер и БД работают
+  string database         = 2;   // "ok" / "unavailable"
+  string postgres_version = 3;   // версия PostgreSQL
+  string app_version      = 4;   // "0.1.0"
+}
+
+// =====================================================================
+// Сервисы
+// =====================================================================
+
+// ---------------------------------------------------------------------
+// DetailService — детали, версии, носители.
+// ---------------------------------------------------------------------
+service DetailService {
+  // Получить деталь по id или designation (oneof key).
+  rpc Get          (GetDetailRequest)       returns (GetDetailResponse);
+
+  // Список деталей (пагинация / поиск).
+  rpc List         (ListDetailsRequest)     returns (ListDetailsResponse);
+
+  // Создать деталь.
+  rpc Create       (CreateDetailRequest)    returns (CreateDetailResponse);
+
+  // Список версий детали.
+  rpc ListVersions (ListVersionsRequest)    returns (ListVersionsResponse);
+
+  // Создать новую версию детали.
+  rpc CreateVersion(CreateVersionRequest)   returns (CreateVersionResponse);
+
+  // Зарегистрировать файл-носитель (идемпотентно).
+  rpc RegisterMedia(RegisterMediaRequest)   returns (RegisterMediaResponse);
+}
+
+// ---------------------------------------------------------------------
+// TechProcessService — ТП, операции, УП.
+// ---------------------------------------------------------------------
+service TechProcessService {
+  // Создать ТП с операциями (одна транзакция).
+  rpc Create       (CreateTechProcessRequest)   returns (CreateTechProcessResponse);
+
+  // Получить ТП с операциями.
+  rpc Get          (GetTechProcessRequest)      returns (GetTechProcessResponse);
+
+  // Список ТП для версии детали.
+  rpc ListByVersion(ListTechProcessesRequest)   returns (ListTechProcessesResponse);
+
+  // Создать УП.
+  rpc CreateCnc    (CreateCncProgramRequest)    returns (CreateCncProgramResponse);
+
+  // Получить УП с текстом программы.
+  rpc GetCnc       (GetCncProgramRequest)       returns (GetCncProgramResponse);
+
+  // Список УП для версии детали (фильтр по стойке опционален).
+  rpc ListCnc      (ListCncProgramsRequest)     returns (ListCncProgramsResponse);
+}
+
+// ---------------------------------------------------------------------
+// ValidationService — валидация файлов и G-кода.
+// ---------------------------------------------------------------------
+service ValidationService {
+  // Валидация файла по пути (существование, размер, сигнатура, симлинк).
+  rpc ValidateFile (ValidateFileRequest)  returns (ValidateResponse);
+
+  // Валидация текста G-кода (% / M30 / структура строк).
+  rpc ValidateGCode(ValidateGcodeRequest) returns (ValidateResponse);
+}
+
+// ---------------------------------------------------------------------
+// HealthService — проверка состояния.
+// ---------------------------------------------------------------------
+service HealthService {
+  // Состояние сервера и БД.
+  rpc Check (HealthRequest) returns (HealthResponse);
+}
